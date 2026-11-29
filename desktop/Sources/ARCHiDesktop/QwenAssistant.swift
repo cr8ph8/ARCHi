@@ -178,18 +178,15 @@ final class QwenAssistant: AssistantClient, LocalRoleClient {
                 var line = Data()
                 var total = 0
                 var firstContentMilliseconds: Int?
-                func receive(_ text: String) {
-                    if firstContentMilliseconds == nil {
-                        firstContentMilliseconds = Self.elapsedMilliseconds(since: started)
-                    }
-                    onText?(text)
-                }
                 for try await byte in bytes {
                     try requireOwner(owner)
                     total += 1
                     guard total <= 1_048_576 else { throw QwenFailure.outputLimit }
                     if byte == 10 {
-                        if !line.isEmpty, let text = try stream.consume(line) { receive(text) }
+                        if !line.isEmpty, let text = try stream.consume(line) {
+                            firstContentMilliseconds = firstContentMilliseconds ?? Self.elapsedMilliseconds(since: started)
+                            onText?(text)
+                        }
                         line.removeAll(keepingCapacity: true)
                     } else {
                         line.append(byte)
@@ -198,7 +195,8 @@ final class QwenAssistant: AssistantClient, LocalRoleClient {
                 }
                 if !line.isEmpty, let text = try stream.consume(line) {
                     try requireOwner(owner)
-                    receive(text)
+                    firstContentMilliseconds = firstContentMilliseconds ?? Self.elapsedMilliseconds(since: started)
+                    onText?(text)
                 }
                 try requireOwner(owner)
                 try stream.finish()
