@@ -1,0 +1,8 @@
+[
+  {"id":"opening","voice":"Vivian","instruction":"A live sports commentator at dusk. Measured anticipation. Pronounce Sea Eye as two words.","text":"Low tide at Relay Nine. Sea Eye, on the slate, facing Kael's Griffin."},
+  {"id":"hold","voice":"Aiden","instruction":"Quietly impressed. Speak with crisp analytical clarity.","text":"Seven absorbed. Four got through. That little seal stood her ground."},
+  {"id":"guard","voice":"Vivian","instruction":"Sharp, immediate ringside call. Give the second sentence room.","text":"The Griffin folds its wings. That pulse goes nowhere."},
+  {"id":"spark","voice":"Aiden","instruction":"Intimate, focused sports analysis. A short beat before the last sentence.","text":"One Spark apiece. Watch who spends it first."},
+  {"id":"last","voice":"Vivian","instruction":"Breath held, then rising excitement. Pronounce Sea Eye as two words.","text":"Sea Eye is out of Spark. The Griffin has one Burst left."},
+  {"id":"finish","voice":"Aiden","instruction":"An exhilarated but grounded final call. Emphasize three.","text":"Three integrity left! Sea Eye takes Relay Nine."}
+]
