@@ -1,0 +1,42 @@
+name: QiMon broadcast on Mac
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/qimon-broadcast.yml'
+      - 'src/battle-broadcast*'
+      - 'script/qimon_broadcast/**'
+permissions:
+  contents: read
+jobs:
+  calls:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install pinned Qwen voice runtime
+        run: bash desktop/Sources/ARCHiDesktop/Resources/QwenVoice/Setup.command
+      - name: Record Relay Nine calls
+        run: |
+          python="$HOME/Library/Application Support/ARCHi/QwenVoice/venv/bin/python"
+          "$python" script/qimon_broadcast/record.py script/qimon_broadcast/relay-nine.json "$RUNNER_TEMP/calls"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: Relay-Nine-Qwen-Calls
+          path: ${{ runner.temp }}/calls/
+          retention-days: 14
+  replay:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run test && npm run build
