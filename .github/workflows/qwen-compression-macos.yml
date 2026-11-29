@@ -18,6 +18,17 @@ jobs:
           persist-credentials: false
       - name: Test the local transport and evidence receipts
         run: swift test --package-path desktop --filter 'QwenRoleTransport|AssistantMetricSummary|AssistantReceiptIntegration|GraphRetrievalTests'
+      - name: Package the Mac development review app
+        run: |
+          bash script/build_and_run.sh --review --stage-only
+          app="/private/tmp/archi-desktop-candidate-${UID}/ARCHi Development Review.app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/ARCHi_Development_Review.zip"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ARCHi-Mac-Review-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/ARCHi_Development_Review.zip
+          retention-days: 14
       - name: Compare the pinned checkpoint with its compressed copy
         if: github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '[benchmark:ffn-q4]')
         env:
@@ -59,6 +70,19 @@ jobs:
             curl -fsS -H 'Content-Type: application/json' -d "{\"model\":\"$ARCHI_RETRIEVAL_MODEL\",\"prompt\":\"Warm up\",\"think\":false,\"stream\":false,\"options\":{\"num_ctx\":4096,\"num_predict\":1}}" http://127.0.0.1:11434/api/generate > /dev/null
             swift test --skip-build --package-path desktop --filter GraphRetrievalModelTests.testPairedLocalQwen || failed=1
             curl -fsS http://127.0.0.1:11434/api/ps > "$out/$tag-loaded.json"
+            # Capture macOS process-footprint high-water marks when the host exposes them.
+            # The runner is still resident here. Other processes have separate footprints.
+            printf 'SKIPPED\n' > "$out/$tag-footprint.txt"
+            for child in $(pgrep -P "$server" || true); do
+              if [[ "$(ps -p "$child" -o command=)" == *" runner "* ]]; then
+                if vmmap -summary "$child" > "$RUNNER_TEMP/runner.vmmap" 2>/dev/null; then
+                  awk '/^Physical footprint/ { print }' "$RUNNER_TEMP/runner.vmmap" > "$RUNNER_TEMP/footprint"
+                  if grep -q 'Physical footprint (peak)' "$RUNNER_TEMP/footprint"; then
+                    cp "$RUNNER_TEMP/footprint" "$out/$tag-footprint.txt"
+                  fi
+                fi
+              fi
+            done
             ollama stop "$ARCHI_RETRIEVAL_MODEL"
           done
           "$py" script/qwen_compression/summarize.py "$out" | tee "$out/summary.json"
