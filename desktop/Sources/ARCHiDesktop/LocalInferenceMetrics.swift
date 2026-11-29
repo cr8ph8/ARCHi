@@ -11,6 +11,12 @@ struct LocalInferenceMetrics: Equatable, Sendable {
     var promptEvaluationNanoseconds: Int? = nil
     var evaluationNanoseconds: Int? = nil
     var malformedFields: [String] = []
+
+    var decodeTokensPerSecond: Double? {
+        guard let outputTokens, outputTokens >= 0, let evaluationNanoseconds,
+              evaluationNanoseconds > 0 else { return nil }
+        return Double(outputTokens) * 1_000_000_000 / Double(evaluationNanoseconds)
+    }
 }
 
 /// Decode optional accounting independently so even an overflowing metric cannot

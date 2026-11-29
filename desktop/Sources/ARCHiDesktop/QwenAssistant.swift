@@ -36,6 +36,8 @@ enum QwenFailure: Error, LocalizedError, Equatable {
 final class QwenAssistant: AssistantClient, LocalRoleClient {
     static let defaultModel = "qwen3.5:9b"
     static let supportedModels = [defaultModel, "qwen3:8b"]
+    static let compressionTrialModels = ["archi-lab:qwen3-q8", "archi-lab:qwen3-ffn-q4"]
+    private let compressionTrial: Bool
     static let maximumInputBytes = 24_000
     private(set) var metadata: QwenModelMetadata?
     let model: String
@@ -48,7 +50,8 @@ final class QwenAssistant: AssistantClient, LocalRoleClient {
     private let redirects = QwenRedirectPolicy()
 
     init(model: String = defaultModel, configuration: URLSessionConfiguration = .ephemeral,
-         structuredContextTokens: Int = HamptonInvocationPolicy.contextTokens) {
+         structuredContextTokens: Int = HamptonInvocationPolicy.contextTokens, compressionTrial: Bool = false) {
+        self.compressionTrial = compressionTrial
         self.structuredContextTokens = min(HamptonInvocationPolicy.contextTokens, max(4096, structuredContextTokens))
         self.model = model
         self.configuration = configuration.copy() as! URLSessionConfiguration
@@ -56,7 +59,7 @@ final class QwenAssistant: AssistantClient, LocalRoleClient {
 
     func connect() async throws {
         disconnect()
-        guard Self.supportedModels.contains(model) else { throw QwenFailure.unsupportedModel }
+        guard Self.supportedModels.contains(model) || (compressionTrial && Self.compressionTrialModels.contains(model)) else { throw QwenFailure.unsupportedModel }
         let owner = generation
         let connection = beginSession()
         defer { finishSession(connection, owner: owner) }
@@ -120,7 +123,7 @@ final class QwenAssistant: AssistantClient, LocalRoleClient {
         // to memory/answer state. That remains the receiving role validator's job.
         return LocalRoleResult(requestID: request.id, role: request.role, text: result.text,
                                model: result.metadata, elapsedMilliseconds: result.elapsedMilliseconds,
-                               metrics: result.metrics)
+                               metrics: result.metrics, firstContentMilliseconds: result.firstContentMilliseconds)
     }
 
     /// Both conversational and structured calls use the same verified, bounded
@@ -129,7 +132,7 @@ final class QwenAssistant: AssistantClient, LocalRoleClient {
     private func generateText(system: String, input: String, format: JSONValue?,
                               onText: (@MainActor (String) -> Void)? = nil) async throws
         -> (text: String, metadata: QwenModelMetadata, elapsedMilliseconds: Int, owner: UInt64,
-            metrics: LocalInferenceMetrics?) {
+            metrics: LocalInferenceMetrics?, firstContentMilliseconds: Int?) {
         guard let installed = metadata else { throw QwenFailure.unavailable }
         guard !busy else { throw QwenFailure.busy }
         var payload: [String: JSONValue] = [
@@ -174,12 +177,16 @@ final class QwenAssistant: AssistantClient, LocalRoleClient {
                 var stream = QwenReplyStream(model: model)
                 var line = Data()
                 var total = 0
+                var firstContentMilliseconds: Int?
                 for try await byte in bytes {
                     try requireOwner(owner)
                     total += 1
                     guard total <= 1_048_576 else { throw QwenFailure.outputLimit }
                     if byte == 10 {
-                        if !line.isEmpty, let text = try stream.consume(line) { onText?(text) }
+                        if !line.isEmpty, let text = try stream.consume(line) {
+                            firstContentMilliseconds = firstContentMilliseconds ?? Self.elapsedMilliseconds(since: started)
+                            onText?(text)
+                        }
                         line.removeAll(keepingCapacity: true)
                     } else {
                         line.append(byte)
@@ -188,13 +195,13 @@ final class QwenAssistant: AssistantClient, LocalRoleClient {
                 }
                 if !line.isEmpty, let text = try stream.consume(line) {
                     try requireOwner(owner)
+                    firstContentMilliseconds = firstContentMilliseconds ?? Self.elapsedMilliseconds(since: started)
                     onText?(text)
                 }
                 try requireOwner(owner)
                 try stream.finish()
-                let duration = started.duration(to: .now).components
-                let milliseconds = max(0, duration.seconds * 1_000 + duration.attoseconds / 1_000_000_000_000_000)
-                return (stream.text, current, Int(milliseconds), owner, stream.metrics)
+                return (stream.text, current, Self.elapsedMilliseconds(since: started), owner,
+                        stream.metrics, firstContentMilliseconds)
             } onCancel: {
                 Task { @MainActor [weak self] in self?.cancel(owner: owner) }
             }
@@ -202,6 +209,11 @@ final class QwenAssistant: AssistantClient, LocalRoleClient {
             if owner == generation { disconnect() }
             throw Self.failure(error)
         }
+    }
+
+    private static func elapsedMilliseconds(since start: ContinuousClock.Instant) -> Int {
+        let duration = start.duration(to: .now).components
+        return Int(duration.seconds * 1_000 + duration.attoseconds / 1_000_000_000_000_000)
     }
 
     func disconnect() {

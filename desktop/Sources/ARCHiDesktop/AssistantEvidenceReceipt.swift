@@ -13,6 +13,7 @@ struct HamptonInvocationReceipt: Identifiable, Equatable, Sendable {
     var outcome: Outcome = .dispatched
     var model: QwenModelMetadata? = nil
     var elapsedMilliseconds: Int? = nil
+    var firstContentMilliseconds: Int? = nil
     var outputDigest: String? = nil
     var metrics: LocalInferenceMetrics? = nil
     let policyVersion = HamptonInvocationPolicy.version

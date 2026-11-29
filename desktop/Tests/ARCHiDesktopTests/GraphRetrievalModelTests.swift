@@ -47,31 +47,40 @@ final class GraphRetrievalModelTests: XCTestCase {
         guard let model = env["ARCHI_RETRIEVAL_MODEL"], let output = env["ARCHI_RETRIEVAL_REPORT"] else {
             throw XCTSkip("Set ARCHI_RETRIEVAL_MODEL and ARCHI_RETRIEVAL_REPORT for the local Qwen comparison.")
         }
+        let compressionTrial = QwenAssistant.compressionTrialModels.contains(model)
         let contextTokens = 4096
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 165
-        let client = QwenAssistant(model: model, configuration: config, structuredContextTokens: contextTokens)
+        let client = QwenAssistant(model: model, configuration: config, structuredContextTokens: contextTokens,
+                                   compressionTrial: compressionTrial)
         defer { client.disconnect() }
         try await client.connect()
         let identity = try XCTUnwrap(client.metadata)
         let graph = GraphRetrievalFixture.snapshot
-        let modes = CompanionGraphRetrieval.Mode.allCases
+        let modes: [CompanionGraphRetrieval.Mode] = compressionTrial ? [.full] : CompanionGraphRetrieval.Mode.allCases
         var rows: [[String: Any]] = []
         let file = URL(fileURLWithPath: output)
-        for (index, question) in GraphRetrievalFixture.questions.enumerated() {
+        let questions = GraphRetrievalFixture.questions
+        let trials = compressionTrial ? questions + questions.filter { ["Juniper", "Aspen"].contains($0.alias) } : questions
+        for (index, question) in trials.enumerated() {
+            let buried = index >= questions.count
             // Rotate the leading arm to distribute warm-up and prefix-cache effects.
             // Use the same request ID, question, schema and model for each paired trial.
-            let id = UUID().uuidString
+            let id = compressionTrial ? String(format: "00000000-0000-4000-8000-%012d", index + 1) : UUID().uuidString
             for offset in 0..<modes.count {
                 let mode = modes[(index + offset) % modes.count]
                 let start = ProcessInfo.processInfo.systemUptime
                 let hits = CompanionGraphRetrieval.search(graph, query: question.text, mode: mode)
                 let ids = Set(hits.map(\.node.id))
-                let records = hits.map { hit -> JSONValue in
+                var records = hits.map { hit -> JSONValue in
                     let node = hit.node
                     return .object(["id": .string(node.id), "title": .string(node.title),
                         "description": .string(node.subtitle), "status": .string(node.status),
                         "details": .object(Dictionary(uniqueKeysWithValues: node.details.map { ($0.label, .string($0.value)) }))])
+                }
+                if buried {
+                    let archive = (0..<120).map { JSONValue.string("Archived supply record \($0): copper seals received at station \($0).") }
+                    records = Array(archive.prefix(60)) + records + Array(archive.suffix(60))
                 }
                 let links: [JSONValue] = graph.edges.filter { ids.contains($0.source) && ids.contains($0.target) }
                     .map { .array([.string($0.source), .string($0.label), .string($0.target)]) }
@@ -79,7 +88,7 @@ final class GraphRetrievalModelTests: XCTestCase {
                     input: .object(["requestID": .string(id), "question": .string(question.text),
                         "records": .array(records), "links": .array(links)]),
                     outputSchema: schema, systemInstructionOverride: instruction)
-                var row: [String: Any] = ["case": question.alias, "mode": mode.rawValue, "selectedIDs": ids.sorted(),
+                var row: [String: Any] = ["case": question.alias, "buried": buried, "mode": mode.rawValue, "selectedIDs": ids.sorted(),
                     "expectedVerdict": question.verdict, "expectedCitations": question.citations]
                 do {
                     if client.metadata == nil { try await client.connect() }
@@ -88,6 +97,8 @@ final class GraphRetrievalModelTests: XCTestCase {
                     guard result.model == identity else { throw QwenFailure.modelChanged }
                     row["promptTokens"] = result.metrics?.inputTokens
                     row["outputTokens"] = result.metrics?.outputTokens
+                    row["firstContentMs"] = result.firstContentMilliseconds
+                    row["decodeTokensPerSecond"] = result.metrics?.decodeTokensPerSecond
                     let answer = try JSONDecoder().decode(Answer.self, from: Data(result.text.utf8))
                     let (verdict, cited) = answer.scores(for: question, visible: ids)
                     row["verdict"] = answer.verdict
@@ -112,7 +123,7 @@ final class GraphRetrievalModelTests: XCTestCase {
                 rows.append(row)
                 let report: [String: Any] = ["schema": "archi-retrieval/v1", "model": identity.name,
                     "digest": identity.digest, "contextWindowTokens": contextTokens, "os": ProcessInfo.processInfo.operatingSystemVersionString,
-                    "plannedTrials": GraphRetrievalFixture.questions.count * modes.count, "trials": rows]
+                    "plannedTrials": trials.count * modes.count, "trials": rows]
                 try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
                     .write(to: file, options: .atomic)
             }

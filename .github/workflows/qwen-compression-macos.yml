@@ -1,0 +1,96 @@
+name: Qwen feed-forward compression on Mac
+on:
+  pull_request:
+    paths:
+      - 'script/qwen_compression/**'
+      - '.github/workflows/qwen-compression-macos.yml'
+      - 'desktop/Sources/ARCHiDesktop/QwenAssistant.swift'
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Test the local transport and evidence receipts
+        run: swift test --package-path desktop --filter 'QwenRoleTransport|AssistantMetricSummary|AssistantReceiptIntegration|GraphRetrievalTests'
+      - name: Package the Mac development review app
+        run: |
+          bash script/build_and_run.sh --review --stage-only
+          app="/private/tmp/archi-desktop-candidate-${UID}/ARCHi Development Review.app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/ARCHi_Development_Review.zip"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: ARCHi-Mac-Review-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/ARCHi_Development_Review.zip
+          retention-days: 14
+      - name: Compare the pinned checkpoint with its compressed copy
+        if: github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.body, '[benchmark:ffn-q4]')
+        env:
+          OLLAMA_HOST: 127.0.0.1:11434
+          OLLAMA_MODELS: ${{ runner.temp }}/archi-lab-models
+          OLLAMA_NO_CLOUD: '1'
+          OLLAMA_MAX_LOADED_MODELS: '1'
+          OLLAMA_NUM_PARALLEL: '1'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/compression"
+          mkdir -p "$out"
+          command -v ollama || brew install ollama
+          brew list --versions python@3.12 > /dev/null || brew install python@3.12
+          "$(brew --prefix python@3.12)/bin/python3.12" -m venv "$RUNNER_TEMP/gguf-env"
+          py="$RUNNER_TEMP/gguf-env/bin/python"
+          "$py" -m pip install 'gguf==0.19.0'
+          curl -fLsS --retry 3 -o "$RUNNER_TEMP/original.gguf" 'https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/23749fefcc72300e3a2ad315e1317431b06b590a/Qwen3-0.6B-Q8_0.gguf'
+          "$py" script/qwen_compression/build_candidate.py "$RUNNER_TEMP/original.gguf" "$RUNNER_TEMP/ffn.gguf" > "$out/weights.json"
+          ollama serve > "$out/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..45}; do
+            if curl -fsS http://127.0.0.1:11434/api/version > "$out/ollama.json"; then break; fi
+            sleep 1
+          done
+          kill -0 "$server"
+          sw_vers > "$out/mac.txt"
+          uname -m >> "$out/mac.txt"
+          sysctl hw.memsize >> "$out/mac.txt"
+          git rev-parse HEAD >> "$out/mac.txt"
+          failed=0
+          for tag in qwen3-q8 qwen3-ffn-q4; do
+            weights=original
+            if [[ "$tag" == qwen3-ffn-q4 ]]; then weights=ffn; fi
+            printf 'FROM %s/%s.gguf\n' "$RUNNER_TEMP" "$weights" > "$RUNNER_TEMP/Modelfile"
+            export ARCHI_RETRIEVAL_MODEL="archi-lab:$tag" ARCHI_RETRIEVAL_REPORT="$out/$tag.json"
+            ollama create "$ARCHI_RETRIEVAL_MODEL" -f "$RUNNER_TEMP/Modelfile"
+            curl -fsS -H 'Content-Type: application/json' -d "{\"model\":\"$ARCHI_RETRIEVAL_MODEL\",\"prompt\":\"Warm up\",\"think\":false,\"stream\":false,\"options\":{\"num_ctx\":4096,\"num_predict\":1}}" http://127.0.0.1:11434/api/generate > /dev/null
+            swift test --skip-build --package-path desktop --filter GraphRetrievalModelTests.testPairedLocalQwen || failed=1
+            curl -fsS http://127.0.0.1:11434/api/ps > "$out/$tag-loaded.json"
+            # Capture macOS process-footprint high-water marks when the host exposes them.
+            # The runner is still resident here. Other processes have separate footprints.
+            printf 'SKIPPED\n' > "$out/$tag-footprint.txt"
+            for child in $(pgrep -P "$server" || true); do
+              if [[ "$(ps -p "$child" -o command=)" == *" runner "* ]]; then
+                if vmmap -summary "$child" > "$RUNNER_TEMP/runner.vmmap" 2>/dev/null; then
+                  awk '/^Physical footprint/ { print }' "$RUNNER_TEMP/runner.vmmap" > "$RUNNER_TEMP/footprint"
+                  if grep -q 'Physical footprint (peak)' "$RUNNER_TEMP/footprint"; then
+                    cp "$RUNNER_TEMP/footprint" "$out/$tag-footprint.txt"
+                  fi
+                fi
+              fi
+            done
+            ollama stop "$ARCHI_RETRIEVAL_MODEL"
+          done
+          "$py" script/qwen_compression/summarize.py "$out" | tee "$out/summary.json"
+          exit "$failed"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: compression-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/compression/
+          retention-days: 14
+          if-no-files-found: ignore
