@@ -53,6 +53,10 @@ struct LocalInvocationDetails: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(invocation.model?.name ?? "Model not reported") · input \(invocation.metrics?.inputTokens.map(String.init) ?? "unavailable") tokens · output \(invocation.metrics?.outputTokens.map(String.init) ?? "unavailable") tokens")
                     if let elapsed = invocation.elapsedMilliseconds { Text("Client elapsed · \(elapsed) ms") }
+                    if let first = invocation.firstContentMilliseconds { Text("First response text · \(first) ms") }
+                    if let rate = invocation.metrics?.decodeTokensPerSecond {
+                        Text("Decode speed · " + String(format: "%.1f tokens/s", rate))
+                    }
                     Text("Model total · " + AssistantMetricSummary.duration(invocation.metrics?.totalNanoseconds))
                     Text("Model load · " + AssistantMetricSummary.duration(invocation.metrics?.loadNanoseconds))
                     Text("Prompt evaluation · " + AssistantMetricSummary.duration(invocation.metrics?.promptEvaluationNanoseconds))

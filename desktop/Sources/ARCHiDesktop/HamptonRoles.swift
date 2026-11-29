@@ -67,6 +67,7 @@ struct LocalRoleResult: Sendable {
     let model: QwenModelMetadata
     let elapsedMilliseconds: Int
     var metrics: LocalInferenceMetrics? = nil
+    var firstContentMilliseconds: Int? = nil
 }
 
 @MainActor

@@ -374,6 +374,7 @@ final class HamptonReasonsAssistant: AssistantClient {
         snapshot.invocations[index].outcome = .completed
         snapshot.invocations[index].model = result.model
         snapshot.invocations[index].elapsedMilliseconds = result.elapsedMilliseconds
+        snapshot.invocations[index].firstContentMilliseconds = result.firstContentMilliseconds
         snapshot.invocations[index].outputDigest = Self.digest(Data(result.text.utf8))
         snapshot.invocations[index].metrics = result.metrics
     }

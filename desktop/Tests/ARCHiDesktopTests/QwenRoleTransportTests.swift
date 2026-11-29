@@ -41,6 +41,14 @@ struct QwenRoleTransportTests {
             "/api/tags", "/api/show", "/api/chat"])
     }
 
+    @Test func compressionAliasesRequireAnExplicitTrial() async {
+        for model in QwenAssistant.compressionTrialModels {
+            let client = makeClient(model: model)
+            await #expect(throws: QwenFailure.unsupportedModel) { try await client.connect() }
+            #expect(QwenRoleFixtureProtocol.state.requests.isEmpty)
+        }
+    }
+
     @Test func resultCapturesInstalledModelIdentityBeyondConnectionLifetime() async throws {
         let client = makeClient(model: "qwen3:8b")
         try await client.connect()
@@ -60,6 +68,10 @@ struct QwenRoleTransportTests {
         try await client.connect()
         let result = try await client.generate(roleRequest())
         client.disconnect()
+        let first = try #require(result.firstContentMilliseconds)
+        #expect((0...result.elapsedMilliseconds).contains(first))
+        #expect(result.metrics?.decodeTokensPerSecond == 2000)
+        #expect(LocalInferenceMetrics(outputTokens: 1, evaluationNanoseconds: 0).decodeTokensPerSecond == nil)
         #expect(result.metrics == LocalInferenceMetrics(inputTokens: 45, outputTokens: 12,
             totalNanoseconds: 9_000_000, loadNanoseconds: 1_000_000,
             promptEvaluationNanoseconds: 2_000_000, evaluationNanoseconds: 6_000_000))
