@@ -281,5 +281,61 @@ class LocalSystemReadinessTests(unittest.TestCase):
         self.assertNotIn('files', result['checks'][2].get('detail', {}))
 
 
+    def test_comparisons_cannot_fill_primary_or_claim_measurements(self):
+        peer = self.root / 'peer'
+        base = peer / 'desktop/Sources/ARCHiDesktop'
+        base.mkdir(parents=True)
+        for stem in ('CompanionPeerWorkspace', 'PeerObservationDirectory', 'PeerWorkSession'):
+            (base / (stem + '.swift')).write_text('fixture')
+        (base / 'RepresentationPeerDomain.swift').write_text('case neural(NeuralCheckpointReference)')
+        data = audit.ecosystem_report(self.repo, [('peer', peer)])
+        self.assertEqual(data['coverage']['representationInspector']['state'], 'comparison-only')
+        self.assertEqual(data['sources']['primary']['groups']['representationInspector']['state'], 'incomplete')
+        self.assertTrue(data['sources']['peer']['representationTypeMarkers']['neurons'])
+        self.assertEqual(data['sources']['peer']['neuralCapture'], 'unverified')
+        self.assertNotIn(str(self.root), json.dumps(data))
+
+    def test_comparison_detects_drift_and_refuses_symlinks(self):
+        peer = self.root / 'another'
+        for root in [self.repo, peer]:
+            (root / 'src').mkdir(parents=True, exist_ok=True)
+            (root / 'src/battle-engine.ts').write_text('same marker')
+        def resolver():
+            return audit.ecosystem_report(self.repo, [('alternate', peer)])['coverage']['qiMonResolver']
+        self.assertEqual(resolver()['distinctSourceSets'], 1)
+        other = peer / 'src/battle-engine.ts'
+        other.write_text('changed')
+        self.assertEqual(resolver()['distinctSourceSets'], 2)
+        other.unlink()
+        other.symlink_to(self.repo / 'src/battle-engine.ts')
+        self.assertEqual(resolver()['presentIn'], ['primary'])
+
+    def test_comparison_labels_are_unique(self):
+        for label in ['primary', '../bad']:
+            with self.assertRaises(ValueError):
+                audit.ecosystem_report(self.repo, [(label, self.root)])
+        with self.assertRaises(ValueError):
+            audit.ecosystem_report(self.repo, [('again', self.repo)])
+
+    def test_sources_only_never_inspects_host_or_app(self):
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        output = StringIO()
+        with patch.object(audit, 'audit', side_effect=AssertionError), redirect_stdout(output), redirect_stderr(StringIO()):
+            self.assertEqual(audit.main(['--repo', str(self.repo), '--sources-only']), 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report['status'], 'source-only')
+        self.assertFalse(report['fullyInstalledVerified'])
+
+    def test_report_cannot_be_written_inside_comparison(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        destination = self.root / 'new.json'
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            audit.main(['--repo', str(self.repo), '--sources-only', '--compare-source', 'peer',
+                        str(self.root), '--report', str(destination)])
+        self.assertFalse(destination.exists())
+
+
 if __name__ == '__main__':
     unittest.main()

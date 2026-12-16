@@ -35,7 +35,7 @@ extension CompanionStore {
             inspectedDocumentMethod = .init(binding: binding,
                 methodOwner: ObjectIdentifier(documentProcedures), historyOwner: ObjectIdentifier(documentWork),
                 sourceOwner: ObjectIdentifier(readingSources))
-            open(.nodeLab)
+            self.open(.nodeLab)
         case .advanced: open(.advanced)
         case .capabilities: open(.capabilities)
         case .steward: open(.steward)
@@ -54,6 +54,7 @@ struct CompanionGraphWorkspace: View {
     @ObservedObject private var library: ReadingSourceLibrary
     let initialShowcase: Bool
     @State private var includesActivity = false
+    @State private var showsSeedEvidence = false
     @State private var showsAssistant = false
     @State private var attachmentMessage: String?
     @State private var methodAuthoring: KnowledgeMapMethodSelection?
@@ -127,7 +128,16 @@ struct CompanionGraphWorkspace: View {
                         : store.memoryMapSnapshot(at: context.date))
                     let activity = store.companionParticleActivity(in: snapshot, sessionID: presentationSessionID,
                         memoryOnly: !includesActivity)
-                    CompanionGraphView(snapshot: snapshot,
+                    VStack(spacing: 0) {
+                        DisclosureGroup("Seed · Inspect selected record", isExpanded: $showsSeedEvidence) {
+                            if showsSeedEvidence {
+                                SeedRecordInspector(store: store, snapshot: snapshot, scene: companionScene,
+                                    sessionID: presentationSessionID)
+                            }
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 5)
+                        .accessibilityIdentifier("memory-map.seed-evidence")
+                        CompanionGraphView(snapshot: snapshot,
                         onOpen: store.openGraphTarget, initialLayout: .particles,
                         initialSelectionID: initialShowcase ? nil : store.selectedGraphNodeID,
                         reduceMotion: store.preferences.reduceMotion || store.preferences.quiet,
@@ -170,6 +180,7 @@ struct CompanionGraphWorkspace: View {
                         .environment(\.companionParticleMotion, store.particleMotion)
                         .environment(\.companionParticleMotionEnabled, store.memoryParticleMotionEnabled)
                         .id(ObjectIdentifier(store.readingSources))
+                    }
                 }
                 .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
                 if showsAssistant {

@@ -50,3 +50,30 @@ Recovery is deliberate: quit ARCHi normally, identify the exact compatible bundl
 - [Memory map and Showcase](native-memory-dashboard.md)
 - [Marketplace and Arena access](developer-access-protocol.md)
 - [Delivery ledger](../PROJECT_ACCOUNTABILITY.md)
+
+## One inspection path across the ecosystem
+
+Start with [the existing readiness check](local-system-readiness.md#reconcile-before-installing) and the selected native profile. Resolve the source revision, packaged build and installed behavior separately. A source comparison does not justify another installation.
+
+The intended inspection surface is Memory map in the existing ARCHi workspace. Keep the originating record ID, revision and producer when changing views. Open a referenced record through its existing owner. A missing or withdrawn reference stays unavailable. An inspection cannot grant permission to keep a lesson, change a game result or apply an edit.
+
+| Surface | What to resolve | Where authority stays |
+|---|---|---|
+| Nodes | Graph entity and evidence links | Native memory and source owners |
+| Neurons | Model checkpoint and optional measured layer, tensor and capture | Model runtime and explicit recording |
+| Pixels | Frame, dimensions and optional bounded region | Source frame or project revision |
+| Particles | Emitter and simulation checkpoint | Renderer or simulation |
+| QiTrace | Observations, alternatives and outcome with provenance | Original experiment or task receipt |
+| QiMon | Turn, rules revision and verified outcome | Game resolver |
+| QiMovi and QiScreenwrite | Project, take, frame or document revision | Original creative project |
+| Second brain | Linked, reviewed records and their source revisions | Existing native journals |
+
+These are integration targets. Only surface records that actually exist. Confirm a single selected record survives a view change, stale data disappears on a profile change, and no extra model request or memory write occurs. Review any missing adapter in the authored workspace before packaging.
+
+### Inspect a selected record
+
+In Memory map expand **Seed · Inspect selected record**. In Memory, select a Seed particle to inspect its node and layout checkpoint. In All activity, select a local model invocation to see its available measurement receipt, a reviewed image working source to see the bounded region, or a document task to inspect its validated Q2E decision. These are separate record types. Select a method to inspect its recorded adaptation evidence.
+
+The panel uses the active graph selection. It never assigns a nearby particle to an unrelated request. An assay coordinate is a model-specific projection. The panel does not turn on measurement, read raw tensors, change Q2E policy or launch a worker. The earlier peer simulator and WebKit Seed Dive are independent research views. This desktop integration reuses the reference types and current native Seed scene.
+
+For Mac qualification, run the SeedRecordInspectorTests and existing graph, memory particle, representation and numerical suites. Check the four selection paths above, edit the reviewed text to invalidate its region, change profile and confirm that selection clears. Verify no new model calls or journal writes occur from viewing.

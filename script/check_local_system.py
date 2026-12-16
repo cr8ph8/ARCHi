@@ -297,6 +297,89 @@ def inspect_installed(checks, app, mac):
     checks.probe('optional.reactor', reactor, False)
 
 
+# Static evidence in the selected tree. Sibling roots are never used to fill gaps.
+def ecosystem_sources(repo):
+    native = 'desktop/Sources/ARCHiDesktop/'
+    groups = {
+        'nativeOwner': ('ARCHiDesktopApp', 'CompanionStore', 'CompanionProfiles'),
+        'memoryMap': ('CompanionGraph', 'CompanionGraphWorkspace', 'WorkspaceView'),
+        'particleScene': ('CompanionParticleScene', 'CompanionParticleActivity'),
+        'representationInspector': ('RepresentationPeerDomain', 'CompanionPeerWorkspace',
+                                    'PeerObservationDirectory', 'PeerWorkSession'),
+        'seedRecordInspector': ('SeedRecordInspector', 'RepresentationPeerDomain', 'CompanionGraphWorkspace'),
+        'seedDive': ('SeedTelemetry', 'SeedDiveWorkspace'),
+        'q2ePolicy': ('HamptonQ2EController', 'HamptonNumericalDynamics'),
+        'contextMemory': ('ContextualMemoryInfluence', 'MemoryInfluenceIntegration'),
+        'localQwen': ('LocalQwenRuntime',),
+        'orb': ('OrbPresentation', 'UnityPresentationConnection'),
+    }
+    paths = {key: [native + stem + '.swift' for stem in stems] for key, stems in groups.items()}
+    paths['qiMonResolver'] = ['src/battle-engine.ts']
+    paths['qiTraceResearch'] = ['research/qitrace/run.mjs']
+    files, texts, inventory = {}, {}, {}
+    for group, names in paths.items():
+        for name in names:
+            try:
+                raw = read(repo / name, 4 * 1024 * 1024)
+                text = raw.decode('utf-8')
+                if not text.strip():
+                    raise ValueError('empty input')
+            except FileNotFoundError:
+                files[name] = {'state': 'missing'}
+            except (OSError, ValueError):
+                files[name] = {'state': 'unreadable'}
+            else:
+                files[name] = {'state': 'present', 'sha256': hashlib.sha256(raw).hexdigest()}
+                texts[name] = text
+        available = sum(files[name]['state'] == 'present' for name in names)
+        inventory[group] = {'state': 'complete' if available == len(names) else 'incomplete',
+                            'inputs': names}
+
+    def contains(stem, token):
+        return token in texts.get(native + stem + '.swift', '')
+
+    references = {
+        'selectedProfileStore': contains('ARCHiDesktopApp', 'profiles.selectedPreferenceURL()'),
+        'workspaceToGraph': contains('WorkspaceView', 'CompanionGraphWorkspace(store:'),
+        'graphToParticleScene': contains('CompanionGraphWorkspace', 'store.companionParticleScene('),
+        'graphToSeedRecordInspector': contains('CompanionGraphWorkspace', 'SeedRecordInspector(store:'),
+        'graphToInspector': contains('CompanionGraphWorkspace', 'CompanionPeerWorkspace(store:'),
+        'workspaceToSeed': contains('WorkspaceView', 'SeedDiveWorkspace(store:'),
+        'seedToGraph': contains('SeedDiveWorkspace', 'store.companionGraphSnapshot('),
+        'recorderUnavailableMessage': contains('SeedTelemetry', 'No activation recorder is connected.'),
+    }
+    types = {'nodes': 'SemanticNodeReference', 'neurons': 'NeuralCheckpointReference',
+             'pixels': 'PixelFrameReference', 'particles': 'ParticleEmitterReference'}
+    markers = {kind: contains('RepresentationPeerDomain', '(' + token + ')')
+               for kind, token in types.items()}
+    return {'groups': inventory, 'files': files, 'representationTypeMarkers': markers,
+            'sourceTextMarkers': references, 'neuralCapture': 'unverified',
+            'runtime': 'unverified'}
+
+
+def ecosystem_report(repo, comparisons=()):
+    roots = {'primary': repo}
+    for label, other in comparisons:
+        require(re.fullmatch(r'[a-zA-Z0-9_-]{1,40}', label) and label not in roots,
+                'Use a unique short comparison label other than primary')
+        path = Path(other).expanduser().resolve()
+        require(path.is_dir() and path not in roots.values(), 'Use a distinct existing source root')
+        roots[label] = path
+    require(len(roots) <= 9 and repo.is_dir(), 'Use one source root and at most eight comparisons')
+    sources = {name: ecosystem_sources(root) for name, root in roots.items()}
+    groups = {}
+    for group, spec in sources['primary']['groups'].items():
+        present = [name for name, item in sources.items() if item['groups'][group]['state'] == 'complete']
+        versions = {tuple(sources[name]['files'][filename]['sha256'] for filename in spec['inputs'])
+                    for name in present}
+        groups[group] = {'presentIn': present, 'distinctSourceSets': len(versions),
+                         'state': 'in-primary' if 'primary' in present else
+                                  'comparison-only' if present else 'unresolved'}
+    return {'coverage': groups, 'sources': sources,
+            'scope': 'Named files and literal markers only. Sparse trees, renames or different wiring may hide features. '
+                     'An identical source set is not proof of dependency parity, execution or activation capture.'}
+
+
 def audit(repo, app, editor):
     checks = Checks()
     mac = inspect_host(checks)
@@ -363,9 +446,23 @@ def main(argv=None):
     parser.add_argument('--app', type=Path, default=Path('/Applications/ARCHi.app'))
     parser.add_argument('--editor', type=Path, default=EDITOR)
     parser.add_argument('--report', type=Path)
+    parser.add_argument('--compare-source', nargs=2, action='append', default=[], metavar=('LABEL', 'ROOT'),
+                        help='Compare another ARCHi checkout without merging or using its code.')
+    parser.add_argument('--sources-only', action='store_true', help='Skip host and bundle checks.')
     args = parser.parse_args(argv)
     repo, app, editor = [path.expanduser().resolve() for path in (args.repo, args.app, args.editor)]
-    report = audit(repo, app, editor)
+    try:
+        ecosystem = ecosystem_report(repo, args.compare_source)
+        if args.report:
+            destination = args.report.expanduser().resolve()
+            for _, other in args.compare_source:
+                root = Path(other).expanduser().resolve()
+                require(root not in destination.parents and root != destination, 'Report inside comparison root')
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    report = ({'schema': 'archi-source-comparison/v1', 'status': 'source-only',
+               'fullyInstalledVerified': False} if args.sources_only else audit(repo, app, editor))
+    report['ecosystem'] = ecosystem
     if args.report:
         try:
             write_report(args.report, report, repo)
@@ -373,6 +470,9 @@ def main(argv=None):
             print('Report was not written: ' + str(error), file=sys.stderr)
             return 2
     print(json.dumps(report, indent=2))
+    if args.sources_only:
+        print('ARCHi source inspection only. Runtime unverified.', file=sys.stderr)
+        return 0
     counts = {state: sum(row['status'] == state for row in report['checks'])
               for state in ('passed', 'present', 'blocked', 'failed', 'unverified')}
     print('ARCHi inspection: ' + report['status'] + ' · ' + ', '.join(f'{n} {k}' for k, n in counts.items())

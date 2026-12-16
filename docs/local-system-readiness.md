@@ -145,3 +145,22 @@ continuity on the authoring Mac without rewriting profiles or saves as a test.
 
 The static checker deliberately leaves runtime and future spatial/device gates
 unverified. It cannot turn source checks into an installed-app acceptance receipt.
+
+## Reconcile before installing
+
+The default report includes an ecosystem inventory of the selected checkout. Compare other known source roots explicitly to identify work already available elsewhere. The following command reads only the named source inputs. It does not inspect an installed app.
+
+```sh
+python3 script/check_local_system.py --sources-only \
+  --compare-source Seed /path/to/seed-checkout \
+  --compare-source Peer /path/to/peer-checkout
+```
+
+The primary root is the checkout containing the checker unless you pass --repo. Use the authored Mac workspace as primary for local decisions. A source-only exit code of zero means the comparison completed. It cannot certify runtime readiness.
+
+- **in-primary** means every named file in the group is readable in the primary root.
+- **comparison-only** means a different root contains the required files. The primary remains incomplete.
+- **unresolved** means the expected set was incomplete everywhere inspected. Check sparse checkout rules, renames and the actual owner before recreating anything.
+- **distinctSourceSets** counts unique combinations of hashes among complete groups. Review any differences at the caller and owner. Counts exclude dependencies outside the named set.
+
+Literal markers help locate callers and reference types. They do not parse Swift or prove behavior. The report omits source text and comparison paths. A model checkpoint never proves that an activation was recorded. If the installation check or a real interaction has not run, leave its status unverified.

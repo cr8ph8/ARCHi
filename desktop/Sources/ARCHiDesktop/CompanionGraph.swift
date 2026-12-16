@@ -113,7 +113,15 @@ enum CompanionGraph {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
     private static func key(_ parts: String...) -> String { digest(parts.map { "\($0.utf8.count):\($0)" }.joined()) }
-    private static func receiptKey(_ receipt: AssistantLaneReceipt) -> String {
+    static func sourceNodeID(name: String, revision: UInt64, digest: String) -> String {
+        key("current-source", name, String(revision), digest)
+    }
+
+    static func invocationNodeID(requestID: String, index: Int, invocation: HamptonInvocationReceipt) -> String {
+        key(requestID, "invocation", String(index), invocation.id, invocation.inputDigest)
+    }
+
+    static func receiptKey(_ receipt: AssistantLaneReceipt) -> String {
         key("request", receipt.provider.rawValue, receipt.requestID, receipt.inputDigest,
             String(receipt.context.source), String(receipt.context.placement), String(receipt.context.generation), String(receipt.context.selection))
     }
@@ -272,7 +280,7 @@ enum CompanionGraph {
 
         mutating func addCurrentSource() {
             guard let source, let sourceDigest else { return }
-            let id = key("current-source", source.name, String(source.revision), sourceDigest)
+            let id = CompanionGraph.sourceNodeID(name: source.name, revision: source.revision, digest: sourceDigest)
             if add(id, title: source.name, subtitle: "Shared working copy · revision \(source.revision)", kind: .source, status: "Current",
                 details: [.init(label: "Source", value: source.name), .init(label: "Revision", value: String(source.revision)),
                     .init(label: "SHA-256", value: sourceDigest), .init(label: "Size", value: "\(source.text.utf8.count) UTF-8 bytes"),
@@ -371,7 +379,7 @@ enum CompanionGraph {
             if let invocations = receipt.localInvocationReceipts {
                 truncated += max(0, invocations.count - 32)
                 for (index, invocation) in invocations.prefix(32).enumerated() {
-                    let id = key(requestID, "invocation", String(index), invocation.id, invocation.inputDigest)
+                    let id = CompanionGraph.invocationNodeID(requestID: requestID, index: index, invocation: invocation)
                     let outcome: String
                     switch invocation.outcome {
                     case .dispatched: outcome = "Attempted"
