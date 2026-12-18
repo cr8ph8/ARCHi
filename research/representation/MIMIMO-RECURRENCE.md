@@ -41,4 +41,8 @@ Use existing journal ownership and central Seed inspection for eventual read-onl
 From research/representation:
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
 
-Eleven checks passed in the Linux source-review environment (five existing BDH checks and six recurrence contract checks). No real Qwen inference, Swift compilation, GPU telemetry or model hash verification occurred. The backend and native receipt/UI connection remain missing. The module provides schedule, policy-bridge and observation validation primitives only.
+Twenty-one checks passed in the Linux source-review environment (five existing BDH checks, ten existing Recirculation checks and six recurrence contract checks). No real Qwen inference, Swift compilation, GPU telemetry or model hash verification occurred. The backend and native receipt/UI connection remain missing. The module provides schedule, policy-bridge and observation validation primitives only.
+
+## Reconciliation with Recirculation
+
+The already-authored Recirculation source and tests are now retained beside this contract in the same ARCHi representation research tree. They implement norm-mixed same-token replay with first-pass output logits, whereas MiMiMo-inspired depth looping consumes the final repeated-block output. The two have distinct cache/readout semantics and must not be pooled. Both use the existing BDH numerical bridge; Recirculation maps the most recent coupled adjustment to a mixing coefficient, while the window contract accumulates bounded adjustments as in the BDH pilot. These are experimental domain actuators, not interchangeable native policies. No model backend or native UI owner was added.

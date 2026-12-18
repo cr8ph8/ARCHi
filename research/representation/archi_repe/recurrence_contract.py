@@ -70,7 +70,7 @@ def update_policy(native, q, z, lane, useful, *, coupling="full"):
     delta=result["delta"]
     mapped=result["coupled"] if coupling=="full" else [
         (.5 if coupling=="diagonal" else 0)*x for x in delta]
-    return result["candidate"], [a+b for a,b in zip(z,mapped)]
+    return result["candidate"], [max(-.5,min(.5,a+b)) for a,b in zip(z,mapped)]
 
 def validate_observation(expected, receipt):
     """Fail closed on unsupported execution. A receipt is an owner assertion,
